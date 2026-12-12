@@ -184,3 +184,70 @@ export interface RecipeSuggestionResponse {
   }[];
   gemini_notice?: string;
 }
+
+export interface CustomIngredientDoc {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  price_idr: number;
+  province: string;
+  notes?: string;
+  source_type: "default_seed" | "user_added";
+  created_at_utc?: string;
+  updated_at_utc?: string;
+}
+
+export interface IngredientsApiResponse {
+  items: CustomIngredientDoc[];
+  categories: string[];
+  total: number;
+  seeded?: boolean;
+}
+
+export interface RecipeIngredientLine {
+  id: string;
+  name: string;
+  source: "ml_model" | "custom_api";
+  source_label: string;
+  matched_commodity?: string;
+  quantity: number;
+  unit: string;
+  actual_unit_price_idr: number;
+  predicted_unit_price_idr: number;
+  subtotal_actual_idr: number;
+  subtotal_predicted_idr: number;
+  risk_tier?: string;
+  in_custom_db?: boolean;
+  notes?: string;
+}
+
+export interface AiRecipeResponse {
+  mode: "gemini" | "smart_local";
+  recipe_title: string;
+  recipe_subtitle: string;
+  portions_per_day: number;
+  days: number;
+  total_portions: number;
+  province: string;
+  market_type: string;
+  rationale: string;
+  ingredients: RecipeIngredientLine[];
+  steps: string[];
+  totals: {
+    total_actual_idr: number;
+    total_predicted_idr: number;
+    price_diff_pct: number;
+    cost_per_portion_idr: number;
+    ml_ingredient_count: number;
+    api_ingredient_count: number;
+  };
+  ml_catalog: {
+    commodity_name: string;
+    actual_price_idr: number;
+    predicted_price_idr: number;
+    risk_tier: string;
+    unit: string;
+  }[];
+  gemini_notice?: string;
+}

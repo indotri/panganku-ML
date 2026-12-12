@@ -7,8 +7,8 @@ import {
   ArrowRight,
   BarChart2,
   CheckCircle2,
+  ChefHat,
   Database,
-  Flame,
   ShieldCheck,
   ShoppingBasket,
   TrendingUp,
@@ -178,27 +178,27 @@ export default function OverviewDashboard() {
         {/* Action Pills directly echoing reference hero CTA row */}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
           <Link
-            href="/belanja"
+            href="/resep"
             className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
           >
-            <ShoppingBasket className="h-3.5 w-3.5" />
-            <span>Buka Asisten Belanja</span>
+            <ChefHat className="h-3.5 w-3.5" />
+            <span>Buat Resep AI &amp; Hitung Modal</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>
           <Link
-            href="/audit-ml"
+            href="/belanja"
             className="inline-flex items-center gap-2 rounded-full bg-[#18181B] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2B2E36]"
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Evaluasi &amp; Audit ML</span>
+            <ShoppingBasket className="h-3.5 w-3.5" />
+            <span>Asisten Belanja</span>
           </Link>
-          <a
-            href="#peringatan-lonjakan"
+          <Link
+            href="/audit-ml"
             className="inline-flex items-center gap-2 rounded-full border border-[#D8D4C9] bg-white px-5 py-2.5 text-xs font-semibold text-[#14171A] transition-colors hover:border-[#18181B]"
           >
-            <Flame className="h-3.5 w-3.5 text-red-500" />
-            <span>Komoditas Risiko Tinggi</span>
-          </a>
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+            <span>Evaluasi &amp; Audit ML</span>
+          </Link>
         </div>
       </section>
 

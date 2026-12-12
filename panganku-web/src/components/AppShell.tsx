@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   ArrowRight,
   BarChart3,
+  ChefHat,
   Database,
   LayoutDashboard,
   Leaf,
@@ -21,6 +22,12 @@ const NAV_ITEMS = [
     label: "Beranda",
     shortLabel: "Beranda",
     icon: LayoutDashboard,
+  },
+  {
+    href: "/resep",
+    label: "Asisten Resep AI",
+    shortLabel: "Resep AI",
+    icon: ChefHat,
   },
   {
     href: "/belanja",
@@ -115,10 +122,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           {/* Right CTA & Mobile Menu Button */}
           <div className="flex items-center gap-2">
             <Link
-              href="/belanja"
-              className="hidden items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:inline-flex"
+              href="/resep"
+              className="hidden items-center gap-1.5 rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 lg:inline-flex"
             >
-              <span>Rencanakan Belanja</span>
+              <span>Buat Resep AI</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
 
