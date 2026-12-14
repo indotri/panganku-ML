@@ -6,19 +6,30 @@ import { getTierMeta } from "@/lib/format";
 export function TierBadge({
   tier,
   compact = false,
+  friendly = false,
+  showTierCode = false,
 }: {
   tier: string;
   compact?: boolean;
+  friendly?: boolean;
+  showTierCode?: boolean;
 }) {
   const meta = getTierMeta(tier);
+  const label = friendly
+    ? showTierCode
+      ? `${meta.friendlyLabel} (${meta.shortLabel})`
+      : meta.friendlyLabel
+    : compact
+    ? `${meta.shortLabel} · ${meta.indonesianLabel}`
+    : `${meta.shortLabel} — ${meta.indonesianLabel}`;
+
   return (
     <span
+      title={`${meta.fullName} — ${meta.friendlyHint}`}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${meta.badgeClass}`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`} />
-      <span>
-        {compact ? `${meta.shortLabel} · ${meta.indonesianLabel}` : `${meta.shortLabel} — ${meta.indonesianLabel}`}
-      </span>
+      <span>{label}</span>
     </span>
   );
 }

@@ -12,13 +12,16 @@ import {
   MapPin,
   Minus,
   Plus,
+  RotateCcw,
   Search,
   ShoppingBasket,
+  SlidersHorizontal,
   Sparkles,
   Store,
   Trash2,
   Wallet,
 } from "lucide-react";
+import MarketScenarioBar from "@/components/MarketScenarioBar";
 import {
   KpiGridSkeleton,
   MintInsightCallout,
@@ -27,6 +30,10 @@ import {
   TierBadge,
 } from "@/components/StatusComponents";
 import { formatNumber, formatRupiah, getTierMeta } from "@/lib/format";
+import {
+  DEFAULT_MARKET_SCENARIO,
+  type MarketScenarioState,
+} from "@/lib/scenarios";
 import type {
   CartItemInput,
   RecipeSuggestionResponse,
@@ -40,29 +47,83 @@ interface ApiError {
   hint?: string;
 }
 
-const TIER_FILTERS = [
-  { key: "all", label: "Semua Tier" },
-  { key: "1", label: "Tier 1 · Stabil" },
-  { key: "2", label: "Tier 2 · Ringan" },
-  { key: "3", label: "Tier 3 · Tinggi" },
-  { key: "4", label: "Tier 4 · Kritis" },
+interface ScenarioCatalogResponse {
+  scenario: {
+    province: string;
+    market_type: string;
+    weather: string;
+    demand: string;
+    intervention: string;
+    dominant_risk_tier: string;
+    dominant_friendly_label: string;
+    dominant_friendly_hint: string;
+    dominant_tier_number: 1 | 2 | 3 | 4;
+    avg_supply_pressure_index: number;
+    avg_intervention_score: number;
+    primary_inflation_driver: string;
+    market_price_multiplier: number;
+  };
+  items: UnifiedShoppingItem[];
+  summary: {
+    total_items: number;
+    tier_counts: Record<string, number>;
+    provinces: string[];
+  };
+}
+
+const FRIENDLY_STATUS_FILTERS = [
+  { key: "all", label: "Semua Kondisi" },
+  { key: "1", label: "Harga Stabil" },
+  { key: "2", label: "Naik Tipis" },
+  { key: "3", label: "Lagi Mahal" },
+  { key: "4", label: "Lonjakan Tajam" },
+];
+
+const DEFAULT_PROVINCES = [
+  "Jawa Timur",
+  "Jawa Tengah",
+  "Jawa Barat",
+  "DKI Jakarta",
+  "Banten",
+  "DI Yogyakarta",
+  "Bali",
 ];
 
 export default function ShoppingAssistant() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get("q") || "";
   const initialTier = searchParams.get("tier") || "all";
-  const initialProvince = searchParams.get("province") || "all";
+  const initialProvince = searchParams.get("province") || "";
 
-  const [data, setData] = useState<RecommendationsResponse | null>(null);
+  // Mode: Live 5-Dropdown ML Scenario (default) vs Raw Pipeline Samples (110)
+  const [catalogMode, setCatalogMode] = useState<"scenario" | "samples">(
+    initialTier === "3,4" ? "samples" : "scenario"
+  );
+
+  // 5-Dropdown Market Scenario State
+  const [scenario, setScenario] = useState<MarketScenarioState>({
+    ...DEFAULT_MARKET_SCENARIO,
+    province:
+      initialProvince && initialProvince !== "all"
+        ? initialProvince
+        : DEFAULT_MARKET_SCENARIO.province,
+  });
+
+  // Scenario Catalog Data
+  const [scenarioData, setScenarioData] = useState<ScenarioCatalogResponse | null>(null);
+  // Raw Pipeline Samples Data
+  const [samplesData, setSamplesData] = useState<RecommendationsResponse | null>(null);
+
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
 
-  // Filters
+  // Search & Status Filters
   const [searchTerm, setSearchTerm] = useState(initialQuery);
   const [selectedTier, setSelectedTier] = useState(initialTier);
-  const [selectedSource, setSelectedSource] = useState<"all" | "sample_predictions" | "shopping_recommendations">("all");
-  const [selectedProvince, setSelectedProvince] = useState(initialProvince);
+  const [selectedSource, setSelectedSource] = useState<
+    "all" | "sample_predictions" | "shopping_recommendations"
+  >("all");
 
   // Interactive Cart
   const [cart, setCart] = useState<CartItemInput[]>([]);
@@ -73,45 +134,109 @@ export default function ShoppingAssistant() {
   const [recipeResult, setRecipeResult] = useState<RecipeSuggestionResponse | null>(null);
   const [recipeError, setRecipeError] = useState<string | null>(null);
 
-  const fetchRecommendations = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (selectedTier && selectedTier !== "all") params.set("tier", selectedTier);
-      if (selectedSource !== "all") params.set("source", selectedSource);
-      if (selectedProvince !== "all") params.set("province", selectedProvince);
-      if (searchTerm.trim()) params.set("q", searchTerm.trim());
-
-      const res = await fetch(`/api/recommendations?${params.toString()}`, { cache: "no-store" });
-      const json = await res.json();
-      if (!res.ok) {
-        setError({
-          message: json.message || "Gagal memuat data rekomendasi belanja.",
-          detail: json.detail,
-          hint: json.hint,
-        });
-        setData(null);
-      } else {
-        setData(json as RecommendationsResponse);
-      }
-    } catch (err) {
-      setError({
-        message: "Gagal menghubungi API rekomendasi belanja PanganKu.",
-        detail: err instanceof Error ? err.message : String(err),
-        hint: "Pastikan server Next.js dan MongoDB lokal (localhost:27019) sedang berjalan.",
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedTier, selectedSource, selectedProvince, searchTerm]);
+  const handleRetry = useCallback(() => {
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      fetchRecommendations();
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [fetchRecommendations]);
+    let active = true;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        if (catalogMode === "scenario") {
+          const params = new URLSearchParams({
+            province: scenario.province,
+            market_type: scenario.marketType,
+            weather: scenario.weather,
+            demand: scenario.demand,
+            intervention: scenario.intervention,
+          });
+          if (selectedTier && selectedTier !== "all") params.set("tier", selectedTier);
+          if (searchTerm.trim()) params.set("q", searchTerm.trim());
+
+          const res = await fetch(`/api/scenario-catalog?${params.toString()}`, {
+            cache: "no-store",
+          });
+          const json = await res.json();
+          if (!active) return;
+          if (!res.ok) {
+            setError({
+              message: json.message || "Gagal memuat simulasi skenario belanja.",
+              detail: json.detail,
+              hint: json.hint,
+            });
+            setScenarioData(null);
+          } else {
+            setScenarioData(json as ScenarioCatalogResponse);
+          }
+        } else {
+          const params = new URLSearchParams();
+          if (selectedTier && selectedTier !== "all") params.set("tier", selectedTier);
+          if (selectedSource !== "all") params.set("source", selectedSource);
+          if (scenario.province && scenario.province !== "all") {
+            params.set("province", scenario.province);
+          }
+          if (searchTerm.trim()) params.set("q", searchTerm.trim());
+
+          const res = await fetch(`/api/recommendations?${params.toString()}`, {
+            cache: "no-store",
+          });
+          const json = await res.json();
+          if (!active) return;
+          if (!res.ok) {
+            setError({
+              message: json.message || "Gagal memuat data rekomendasi belanja.",
+              detail: json.detail,
+              hint: json.hint,
+            });
+            setSamplesData(null);
+          } else {
+            setSamplesData(json as RecommendationsResponse);
+          }
+        }
+      } catch (err) {
+        if (!active) return;
+        setError({
+          message: "Gagal menghubungi API asisten belanja PanganKu.",
+          detail: err instanceof Error ? err.message : String(err),
+          hint: "Pastikan server Next.js dan MongoDB lokal (localhost:27019) sedang berjalan.",
+        });
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, 150);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [catalogMode, scenario, selectedTier, selectedSource, searchTerm, refreshTick]);
+
+  const activeItems = useMemo(() => {
+    if (catalogMode === "scenario") return scenarioData?.items || [];
+    return samplesData?.items || [];
+  }, [catalogMode, scenarioData, samplesData]);
+
+  const activeTierCounts = useMemo(() => {
+    if (catalogMode === "scenario") return scenarioData?.summary.tier_counts || {};
+    return samplesData?.summary.tier_counts || {};
+  }, [catalogMode, scenarioData, samplesData]);
+
+  const activeTotalCount = useMemo(() => {
+    if (catalogMode === "scenario") return scenarioData?.summary.total_items ?? 0;
+    return samplesData?.summary.total_items ?? 0;
+  }, [catalogMode, scenarioData, samplesData]);
+
+  const provinceOptions = useMemo(() => {
+    const list =
+      scenarioData?.summary.provinces?.length
+        ? scenarioData.summary.provinces
+        : samplesData?.summary.provinces?.length
+        ? samplesData.summary.provinces
+        : DEFAULT_PROVINCES;
+    return list;
+  }, [scenarioData, samplesData]);
 
   const cartMap = useMemo(() => {
     const map = new Map<string, CartItemInput>();
@@ -180,17 +305,16 @@ export default function ShoppingAssistant() {
   };
 
   const applyQuickPreset = (mode: "hemat" | "mingguan") => {
-    if (!data || data.items.length === 0) return;
-    const pool = data.items.filter((i) => i.source === "sample_predictions");
-    const sourceItems = pool.length > 0 ? pool : data.items;
-
+    if (activeItems.length === 0) return;
     const picked: UnifiedShoppingItem[] = [];
     const usedNames = new Set<string>();
 
     const candidates =
       mode === "hemat"
-        ? [...sourceItems].sort((a, b) => a.tier_number - b.tier_number || a.predicted_price_idr - b.predicted_price_idr)
-        : sourceItems;
+        ? [...activeItems].sort(
+            (a, b) => a.tier_number - b.tier_number || a.predicted_price_idr - b.predicted_price_idr
+          )
+        : activeItems;
 
     const targetCount = mode === "hemat" ? 3 : 5;
     for (const item of candidates) {
@@ -244,6 +368,12 @@ export default function ShoppingAssistant() {
     }
   };
 
+  const isScenarioModified =
+    scenario.weather !== DEFAULT_MARKET_SCENARIO.weather ||
+    scenario.demand !== DEFAULT_MARKET_SCENARIO.demand ||
+    scenario.intervention !== DEFAULT_MARKET_SCENARIO.intervention ||
+    scenario.marketType !== DEFAULT_MARKET_SCENARIO.marketType;
+
   if (error) {
     return (
       <div className="py-10">
@@ -251,7 +381,7 @@ export default function ShoppingAssistant() {
           message={error.message}
           detail={error.detail}
           hint={error.hint}
-          onRetry={fetchRecommendations}
+          onRetry={handleRetry}
         />
       </div>
     );
@@ -259,176 +389,246 @@ export default function ShoppingAssistant() {
 
   return (
     <div className="space-y-8">
-      {/* Page Header Card (echoing Screenshot 2's Kalkulator Belanja Sembako Cerdas) */}
+      {/* Page Header & 5-Dropdown Scenario Simulator Card */}
       <section className="rounded-2xl border border-[#E6E3DA] bg-white p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)] sm:p-8">
         <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-end">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-emerald-800 uppercase">
               <ShoppingBasket className="h-3 w-3" />
-              Asisten Belanja &amp; Keranjang Cerdas
+              Asisten Belanja &amp; Simulasi Kondisi Pasar ML
             </span>
             <h1 className="mt-2.5 font-editorial text-3xl font-semibold tracking-tight text-[#14171A] sm:text-4xl">
-              Kalkulator Belanja Sembako Hemat
+              Prediktor &amp; Kalkulator Belanja Sembako Cerdas
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[#5B616A]">
-              Cari komoditas sembako dari prediksi PySpark MLlib, saring berdasarkan tingkat risiko inflasi
-              Tier 1–4, lalu masukkan ke keranjang untuk menghitung total estimasi dan meminta ide menu hemat.
+              Pilih <strong>kondisi pasar nyata</strong> di bawah ini (cuaca, intensitas belanja hari
+              raya, dan bantuan/intervensi pemerintah). Model Machine Learning otomatis menentukan
+              status harga ramah ibu rumah tangga dan saran belanjanya.
             </p>
           </div>
 
-          {/* Quick Preset Pills (echoing Screenshot 2 preset row) */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-[10px] font-semibold tracking-wider text-[#727780] uppercase">
-              Preset Cepat:
+          {/* Mode Toggle: Scenario ML (default) vs Raw Pipeline Samples */}
+          <div className="inline-flex rounded-full border border-[#DFDCD2] bg-[#F4F3EE] p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setCatalogMode("scenario");
+                setSelectedTier("all");
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition-colors ${
+                catalogMode === "scenario"
+                  ? "bg-[#18181B] text-white shadow-xs"
+                  : "text-[#5B616A] hover:text-[#14171A]"
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Simulasi Skenario ML</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCatalogMode("samples")}
+              className={`rounded-full px-3.5 py-1.5 transition-colors ${
+                catalogMode === "samples"
+                  ? "bg-[#18181B] text-white shadow-xs"
+                  : "text-[#5B616A] hover:text-[#14171A]"
+              }`}
+            >
+              Sampel Pipeline (110)
+            </button>
+          </div>
+        </div>
+
+        {/* 5-Dropdown Market Scenario Bar (matching user's screenshot!) */}
+        <div className="mt-6 rounded-2xl border border-[#ECEAE3] bg-[#FAF9F5] p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-semibold tracking-wider text-emerald-800 uppercase">
+              Atur Kondisi Pasar &amp; Musim Belanja
             </span>
-            <button
-              type="button"
-              onClick={() => applyQuickPreset("hemat")}
-              disabled={!data || data.items.length === 0}
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-50"
-            >
-              Paket Hemat 3 Bahan
-            </button>
-            <button
-              type="button"
-              onClick={() => applyQuickPreset("mingguan")}
-              disabled={!data || data.items.length === 0}
-              className="rounded-full border border-[#DFDCD2] bg-[#FAF9F5] px-3 py-1.5 text-xs font-semibold text-[#14171A] transition-colors hover:border-[#18181B] disabled:opacity-50"
-            >
-              Belanja Mingguan (5 Bahan)
-            </button>
-            {cart.length > 0 && (
+            {isScenarioModified && (
               <button
                 type="button"
-                onClick={() => {
-                  setCart([]);
-                  setRecipeResult(null);
-                }}
-                className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition-colors hover:bg-red-100"
+                onClick={() =>
+                  setScenario((prev) => ({
+                    ...DEFAULT_MARKET_SCENARIO,
+                    province: prev.province,
+                  }))
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
               >
-                Kosongkan
+                <RotateCcw className="h-3 w-3" />
+                Kembalikan ke kondisi normal
               </button>
             )}
           </div>
+
+          <MarketScenarioBar
+            value={scenario}
+            provinces={provinceOptions}
+            onChange={(next) => {
+              setScenario(next);
+              if (catalogMode !== "scenario") setCatalogMode("scenario");
+            }}
+          />
+
+          {/* Live ML Scenario Verdict Strip */}
+          {catalogMode === "scenario" && scenarioData && (
+            <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-xl border border-[#E6E3DA] bg-white px-4 py-3 sm:flex-row sm:items-center">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="font-mono text-[10px] font-semibold tracking-wider text-[#6B7078] uppercase">
+                  Prediksi Model ML:
+                </span>
+                <TierBadge
+                  tier={scenarioData.scenario.dominant_risk_tier}
+                  friendly
+                  showTierCode
+                />
+                <span className="text-[#474C54]">
+                  &mdash; <strong>{scenarioData.scenario.dominant_friendly_hint}</strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[#6B7078] tabular-nums">
+                <span>
+                  Tekanan Pasokan:{" "}
+                  <strong className="text-[#14171A]">
+                    {scenarioData.scenario.avg_supply_pressure_index}/10
+                  </strong>
+                </span>
+                <span>&middot;</span>
+                <span>
+                  Efektivitas Intervensi:{" "}
+                  <strong className="text-emerald-700">
+                    {scenarioData.scenario.avg_intervention_score}/10
+                  </strong>
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Search & Filter Controls */}
-        <div className="mt-6 grid grid-cols-1 gap-3 border-t border-[#F0EDE6] pt-5 md:grid-cols-12">
-          {/* Search box */}
-          <div className="relative md:col-span-5">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#7A7F88]" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari komoditas (mis. Beras, Cabai, Daging), provinsi, atau pasar..."
-              className="w-full rounded-xl border border-[#DFDCD2] bg-[#FAF9F5] py-2.5 pr-4 pl-10 text-sm text-[#14171A] placeholder:text-[#888D96] focus:border-emerald-600 focus:bg-white focus:outline-none"
-            />
-          </div>
+        {/* Search, Friendly Status Filters & Quick Presets */}
+        <div className="mt-5 flex flex-col gap-4 border-t border-[#F0EDE6] pt-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            {/* Search box */}
+            <div className="relative flex-1 md:max-w-md">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#7A7F88]" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Cari bahan sembako (mis. Beras, Cabai, Daging, Telur)..."
+                className="w-full rounded-full border border-[#DFDCD2] bg-[#FAF9F5] py-2 pr-4 pl-10 text-xs text-[#14171A] placeholder:text-[#888D96] focus:border-emerald-600 focus:bg-white focus:outline-none"
+              />
+            </div>
 
-          {/* Province selector */}
-          <div className="md:col-span-3">
-            <select
-              aria-label="Filter Provinsi"
-              value={selectedProvince}
-              onChange={(e) => setSelectedProvince(e.target.value)}
-              className="w-full rounded-xl border border-[#DFDCD2] bg-[#FAF9F5] px-3.5 py-2.5 text-sm text-[#14171A] focus:border-emerald-600 focus:bg-white focus:outline-none"
-            >
-              <option value="all">Semua Provinsi</option>
-              {(data?.summary.provinces || []).map((prov) => (
-                <option key={prov} value={prov}>
-                  {prov}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Source toggle */}
-          <div className="md:col-span-4">
-            <div className="grid grid-cols-3 rounded-xl border border-[#DFDCD2] bg-[#F4F3EE] p-1 text-[11px] font-semibold">
+            {/* Quick Presets */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[10px] font-semibold tracking-wider text-[#727780] uppercase">
+                Preset Keranjang:
+              </span>
               <button
                 type="button"
-                onClick={() => setSelectedSource("all")}
-                className={`rounded-lg py-1.5 transition-colors ${
-                  selectedSource === "all"
-                    ? "bg-[#18181B] text-white"
-                    : "text-[#5B616A] hover:text-[#14171A]"
-                }`}
+                onClick={() => applyQuickPreset("hemat")}
+                disabled={activeItems.length === 0}
+                className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-50"
               >
-                Semua ({data?.summary.total_items ?? 0})
+                Paket Hemat 3 Bahan
               </button>
               <button
                 type="button"
-                onClick={() => setSelectedSource("sample_predictions")}
-                className={`rounded-lg py-1.5 transition-colors ${
-                  selectedSource === "sample_predictions"
-                    ? "bg-[#18181B] text-white"
-                    : "text-[#5B616A] hover:text-[#14171A]"
-                }`}
+                onClick={() => applyQuickPreset("mingguan")}
+                disabled={activeItems.length === 0}
+                className="rounded-full border border-[#DFDCD2] bg-[#FAF9F5] px-3 py-1.5 text-xs font-semibold text-[#14171A] transition-colors hover:border-[#18181B] disabled:opacity-50"
               >
-                Komoditas ({data?.summary.total_samples ?? 0})
+                Belanja Mingguan (5)
               </button>
-              <button
-                type="button"
-                onClick={() => setSelectedSource("shopping_recommendations")}
-                className={`rounded-lg py-1.5 transition-colors ${
-                  selectedSource === "shopping_recommendations"
-                    ? "bg-[#18181B] text-white"
-                    : "text-[#5B616A] hover:text-[#14171A]"
-                }`}
-              >
-                Simulasi ({data?.summary.total_recommendations ?? 0})
-              </button>
+              {cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCart([]);
+                    setRecipeResult(null);
+                  }}
+                  className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                >
+                  Kosongkan
+                </button>
+              )}
             </div>
           </div>
-        </div>
 
-        {/* Tier Filter Pills */}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-wider text-[#727780] uppercase">
-            <Filter className="h-3 w-3" />
-            Filter Risiko:
-          </span>
-          {TIER_FILTERS.map((tf) => {
-            const active = selectedTier === tf.key;
-            const count =
-              tf.key === "all"
-                ? data?.summary.total_items
-                : data?.summary.tier_counts?.[tf.key];
+          {/* Housewife-Friendly Condition Filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold tracking-wider text-[#727780] uppercase">
+                <Filter className="h-3 w-3" />
+                Saring Kondisi Harga:
+              </span>
+              {FRIENDLY_STATUS_FILTERS.map((tf) => {
+                const active = selectedTier === tf.key;
+                const count =
+                  tf.key === "all" ? activeTotalCount : activeTierCounts[tf.key] ?? 0;
 
-            return (
-              <button
-                key={tf.key}
-                type="button"
-                onClick={() => setSelectedTier(tf.key)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                  active
-                    ? "border-[#18181B] bg-[#18181B] text-white shadow-xs"
-                    : "border-[#E2DFD7] bg-white text-[#474C54] hover:border-[#18181B]"
-                }`}
-              >
-                <span>{tf.label}</span>
-                {count !== undefined && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                      active ? "bg-white/15 text-white" : "bg-[#F4F3EE] text-[#6B7078]"
+                return (
+                  <button
+                    key={tf.key}
+                    type="button"
+                    onClick={() => setSelectedTier(tf.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                      active
+                        ? "border-[#18181B] bg-[#18181B] text-white shadow-xs"
+                        : "border-[#E2DFD7] bg-white text-[#474C54] hover:border-[#18181B]"
                     }`}
                   >
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          {selectedTier === "3,4" && (
-            <button
-              type="button"
-              onClick={() => setSelectedTier("all")}
-              className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
-            >
-              Filter Aktif: Tier 3 &amp; 4 &times;
-            </button>
-          )}
+                    <span>{tf.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 font-mono text-[10px] ${
+                        active ? "bg-white/15 text-white" : "bg-[#F4F3EE] text-[#6B7078]"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {catalogMode === "samples" && (
+              <div className="inline-flex rounded-full border border-[#DFDCD2] bg-[#F4F3EE] p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setSelectedSource("all")}
+                  className={`rounded-full px-3 py-1 ${
+                    selectedSource === "all" ? "bg-[#18181B] text-white" : "text-[#5B616A]"
+                  }`}
+                >
+                  Semua
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSource("sample_predictions")}
+                  className={`rounded-full px-3 py-1 ${
+                    selectedSource === "sample_predictions"
+                      ? "bg-[#18181B] text-white"
+                      : "text-[#5B616A]"
+                  }`}
+                >
+                  Sampel (100)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSource("shopping_recommendations")}
+                  className={`rounded-full px-3 py-1 ${
+                    selectedSource === "shopping_recommendations"
+                      ? "bg-[#18181B] text-white"
+                      : "text-[#5B616A]"
+                  }`}
+                >
+                  Simulasi (10)
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
@@ -440,22 +640,20 @@ export default function ShoppingAssistant() {
             <p className="text-xs font-medium text-[#5B616A]">
               Menampilkan{" "}
               <strong className="text-[#14171A] tabular-nums">
-                {formatNumber(data?.items.length ?? 0)}
+                {formatNumber(activeItems.length)}
               </strong>{" "}
-              item rekomendasi dari MongoDB
+              komoditas untuk <strong>{scenario.province}</strong> ({scenario.marketType})
             </p>
-            {(searchTerm || selectedTier !== "all" || selectedProvince !== "all" || selectedSource !== "all") && (
+            {(searchTerm || selectedTier !== "all") && (
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm("");
                   setSelectedTier("all");
-                  setSelectedProvince("all");
-                  setSelectedSource("all");
                 }}
                 className="text-xs font-semibold text-emerald-700 hover:underline"
               >
-                Reset semua filter
+                Reset filter pencarian
               </button>
             )}
           </div>
@@ -466,9 +664,9 @@ export default function ShoppingAssistant() {
               <PanelSkeleton height="h-56" />
               <PanelSkeleton height="h-56" />
             </div>
-          ) : data && data.items.length > 0 ? (
+          ) : activeItems.length > 0 ? (
             <div className="space-y-3">
-              {data.items.map((item) => {
+              {activeItems.map((item) => {
                 const inCart = cartMap.get(item.id);
                 const isUp = item.price_diff_pct > 0.5;
                 const isDown = item.price_diff_pct < -0.5;
@@ -488,12 +686,7 @@ export default function ShoppingAssistant() {
                           <h2 className="text-base font-bold text-[#14171A]">
                             {item.commodity_name}
                           </h2>
-                          <TierBadge tier={item.predicted_risk_tier} compact />
-                          <span className="rounded-full bg-[#F4F3EE] px-2 py-0.5 font-mono text-[10px] text-[#6B7078]">
-                            {item.source === "shopping_recommendations"
-                              ? "Simulasi Pipeline"
-                              : "Sampel Prediksi"}
-                          </span>
+                          <TierBadge tier={item.predicted_risk_tier} friendly showTierCode />
                         </div>
 
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B7078]">
@@ -517,7 +710,7 @@ export default function ShoppingAssistant() {
                       <div className="flex shrink-0 flex-row items-center justify-between gap-4 border-t border-[#F0EDE6] pt-3 sm:w-48 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
                         <div className="sm:text-right">
                           <span className="block font-mono text-[10px] font-semibold tracking-wider text-[#727780] uppercase">
-                            Harga Prediksi
+                            Estimasi Harga ML
                           </span>
                           <div className="mt-0.5 flex items-baseline gap-1 sm:justify-end">
                             <span className="text-xl font-bold text-[#14171A] tabular-nums">
@@ -527,7 +720,7 @@ export default function ShoppingAssistant() {
                           </div>
                           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums sm:justify-end">
                             <span className="text-[#727780]">
-                              Aktual: {formatRupiah(item.actual_price_idr)}
+                              Normal: {formatRupiah(item.actual_price_idr)}
                             </span>
                             <span
                               className={`font-mono font-semibold ${
@@ -585,10 +778,10 @@ export default function ShoppingAssistant() {
           ) : (
             <div className="rounded-2xl border border-[#E6E3DA] bg-white p-10 text-center">
               <p className="font-editorial text-xl font-semibold text-[#14171A]">
-                Komoditas tidak ditemukan
+                Tidak ada komoditas pada kondisi filter ini
               </p>
               <p className="mt-1.5 text-sm text-[#6B7078]">
-                Coba ubah kata kunci pencarian atau pilih filter tingkat risiko lainnya.
+                Coba klik <strong>Semua Kondisi</strong> atau ubah skenario cuaca/permintaan di atas.
               </p>
             </div>
           )}
@@ -604,9 +797,7 @@ export default function ShoppingAssistant() {
                 </div>
                 <div>
                   <h2 className="text-sm font-bold text-[#14171A]">Keranjang Belanja</h2>
-                  <p className="text-[11px] text-[#6B7078]">
-                    {cart.length} komoditas dipilih
-                  </p>
+                  <p className="text-[11px] text-[#6B7078]">{cart.length} komoditas dipilih</p>
                 </div>
               </div>
               {cart.length > 0 && (
@@ -681,8 +872,8 @@ export default function ShoppingAssistant() {
                 <ShoppingBasket className="mx-auto h-7 w-7 text-[#9CA1AA]" />
                 <p className="mt-2 text-sm font-semibold text-[#14171A]">Keranjang masih kosong</p>
                 <p className="mt-1 text-xs leading-relaxed text-[#6B7078]">
-                  Klik tombol <strong>+ Tambah ke Keranjang</strong> pada komoditas di samping atau gunakan
-                  tombol <strong>Preset Cepat</strong>.
+                  Klik tombol <strong>+ Tambah ke Keranjang</strong> pada bahan di samping atau pilih{" "}
+                  <strong>Preset Keranjang</strong>.
                 </p>
               </div>
             ) : (
@@ -699,7 +890,7 @@ export default function ShoppingAssistant() {
                         </p>
                         <p className="mt-0.5 text-[11px] text-[#6B7078]">
                           {formatRupiah(item.predicted_price_idr)}/{item.unit_label} &middot;{" "}
-                          {getTierMeta(item.predicted_risk_tier).shortLabel}
+                          {getTierMeta(item.predicted_risk_tier).friendlyLabel}
                         </p>
                       </div>
                       <button
@@ -759,7 +950,8 @@ export default function ShoppingAssistant() {
                 <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-amber-800">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
                   <span>
-                    {highRiskInCartCount} item di keranjang masuk Tier 3–4 (risiko lonjakan tinggi).
+                    {highRiskInCartCount} bahan di keranjang sedang berstatus Lagi Mahal / Lonjakan
+                    Tajam.
                   </span>
                 </p>
               )}
@@ -793,7 +985,7 @@ export default function ShoppingAssistant() {
         </aside>
       </div>
 
-      {/* Recipe & Budget Strategy Output (styled like Screenshot 1's Dark Emerald Recipe Hero + Mint Rationale) */}
+      {/* Recipe & Budget Strategy Output */}
       {recipeResult && (
         <section className="space-y-4">
           <div className="rounded-2xl bg-[#0B4F3C] px-6 py-6 text-white shadow-sm sm:px-8">
@@ -877,7 +1069,7 @@ export default function ShoppingAssistant() {
 
             <div className="rounded-2xl border border-[#E6E3DA] bg-white p-5">
               <h3 className="font-mono text-[11px] font-semibold tracking-wider text-amber-700 uppercase">
-                Saran Substitusi Bahan Berisiko Tinggi
+                Saran Substitusi Bahan Lagi Mahal
               </h3>
               {recipeResult.high_risk_substitutions.length > 0 ? (
                 <div className="mt-3 space-y-3">
@@ -888,7 +1080,7 @@ export default function ShoppingAssistant() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-[#14171A]">{sub.commodity}</span>
-                        <TierBadge tier={sub.tier} compact />
+                        <TierBadge tier={sub.tier} friendly showTierCode />
                       </div>
                       <p className="mt-1.5 text-xs leading-relaxed text-[#474C54]">
                         {sub.alternative}
@@ -900,7 +1092,7 @@ export default function ShoppingAssistant() {
                 <div className="mt-3">
                   <MintInsightCallout
                     title="Keranjang Aman Dari Lonjakan"
-                    body="Tidak ada komoditas Tier 3–4 di keranjang Anda saat ini. Seluruh pilihan bahan relatif stabil untuk rencana masak mingguan."
+                    body="Seluruh bahan di keranjang Anda berstatus Harga Stabil / Naik Tipis sehingga aman untuk rencana masak mingguan."
                   />
                 </div>
               )}

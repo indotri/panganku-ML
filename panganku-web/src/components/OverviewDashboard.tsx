@@ -513,15 +513,24 @@ export default function OverviewDashboard() {
               {priceView === "all" ? (
                 <>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-[#94A3B8]" />
+                    <span
+                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                      style={{ backgroundColor: "#94A3B8" }}
+                    />
                     Minimum
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-[#059669]" />
+                    <span
+                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                      style={{ backgroundColor: "#059669" }}
+                    />
                     Rata-rata
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-[#D97706]" />
+                    <span
+                      className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                      style={{ backgroundColor: "#D97706" }}
+                    />
                     Maksimum
                   </span>
                 </>

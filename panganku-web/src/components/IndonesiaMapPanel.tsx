@@ -277,25 +277,40 @@ export default function IndonesiaMapPanel({
 
           {/* Legend */}
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-[11px] text-[#5B616A]">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#059669]" />
-              Tier 1
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: "#059669" }}
+              />
+              <span>Tier 1</span>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#2563EB]" />
-              Tier 2
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: "#2563EB" }}
+              />
+              <span>Tier 2</span>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#D97706]" />
-              Tier 3
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: "#D97706" }}
+              />
+              <span>Tier 3</span>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#DC2626]" />
-              Tier 4
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: "#DC2626" }}
+              />
+              <span>Tier 4</span>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#E2DFD7]" />
-              Kosong
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px] border border-[#C6C1B5]"
+                style={{ backgroundColor: "#E2DFD7" }}
+              />
+              <span>Kosong</span>
             </span>
           </div>
         </div>

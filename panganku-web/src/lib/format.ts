@@ -33,6 +33,8 @@ export interface TierMeta {
   number: 1 | 2 | 3 | 4;
   shortLabel: string;
   indonesianLabel: string;
+  friendlyLabel: string;
+  friendlyHint: string;
   fullName: string;
   hex: string;
   softBg: string;
@@ -49,6 +51,8 @@ export function getTierMeta(tierText: string | null | undefined): TierMeta {
         number: 4,
         shortLabel: "Tier 4",
         indonesianLabel: "Lonjakan Kritis",
+        friendlyLabel: "Lonjakan Tajam",
+        friendlyHint: "Cari pengganti / beli harian",
         fullName: "Tier 4 - Severe Inflationary Spike",
         hex: "#DC2626",
         softBg: "#FEF2F2",
@@ -61,6 +65,8 @@ export function getTierMeta(tierText: string | null | undefined): TierMeta {
         number: 3,
         shortLabel: "Tier 3",
         indonesianLabel: "Risiko Tinggi",
+        friendlyLabel: "Lagi Mahal",
+        friendlyHint: "Beli seperlunya",
         fullName: "Tier 3 - High Supply Strain",
         hex: "#D97706",
         softBg: "#FFFBEB",
@@ -73,6 +79,8 @@ export function getTierMeta(tierText: string | null | undefined): TierMeta {
         number: 2,
         shortLabel: "Tier 2",
         indonesianLabel: "Risiko Ringan",
+        friendlyLabel: "Naik Tipis",
+        friendlyHint: "Aman dibeli wajar",
         fullName: "Tier 2 - Moderate Price Drift",
         hex: "#2563EB",
         softBg: "#EFF6FF",
@@ -85,6 +93,8 @@ export function getTierMeta(tierText: string | null | undefined): TierMeta {
         number: 1,
         shortLabel: "Tier 1",
         indonesianLabel: "Harga Stabil",
+        friendlyLabel: "Harga Stabil",
+        friendlyHint: "Cocok untuk stok",
         fullName: "Tier 1 - Stable Baseline",
         hex: "#059669",
         softBg: "#ECFDF5",

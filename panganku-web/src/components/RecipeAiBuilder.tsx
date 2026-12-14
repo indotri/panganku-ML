@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import MarketScenarioBar from "@/components/MarketScenarioBar";
 import {
   MintInsightCallout,
   MongoErrorState,
@@ -26,6 +27,10 @@ import {
   INGREDIENT_UNITS,
 } from "@/lib/defaultIngredients";
 import { formatPercent, formatRupiah } from "@/lib/format";
+import {
+  DEFAULT_MARKET_SCENARIO,
+  type MarketScenarioState,
+} from "@/lib/scenarios";
 import type {
   AiRecipeResponse,
   CustomIngredientDoc,
@@ -39,13 +44,6 @@ const EXAMPLE_PROMPTS = [
   "Opor ayam kuah santan 4 porsi",
   "Nasi goreng rumahan spesial 3 porsi",
   "Sayur sop ayam & tempe 2 porsi untuk 2 hari",
-];
-
-const MARKET_TYPES = [
-  "Pasar Tradisional Rakyat",
-  "Pasar Induk Grosir Regional",
-  "Kios Toko Kelontong Permukiman",
-  "Ritel Modern & Supermarket",
 ];
 
 const DEFAULT_PROVINCES = [
@@ -76,8 +74,7 @@ export default function RecipeAiBuilder() {
   const [prompt, setPrompt] = useState(
     "Saya hari ini mau bikin ayam katsu 2 porsi untuk 2 hari"
   );
-  const [province, setProvince] = useState("Jawa Timur");
-  const [marketType, setMarketType] = useState("Pasar Tradisional Rakyat");
+  const [scenario, setScenario] = useState<MarketScenarioState>(DEFAULT_MARKET_SCENARIO);
   const [provinces, setProvinces] = useState<string[]>(DEFAULT_PROVINCES);
 
   // Recipe Output & Editable Ingredient Lines
@@ -196,8 +193,11 @@ export default function RecipeAiBuilder() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt: activePrompt,
-          province,
-          market_type: marketType,
+          province: scenario.province,
+          market_type: scenario.marketType,
+          weather: scenario.weather,
+          demand: scenario.demand,
+          intervention: scenario.intervention,
         }),
       });
       const json = await res.json();
@@ -570,51 +570,15 @@ export default function RecipeAiBuilder() {
                   </button>
                 ))}
               </div>
+            </div>
 
-              {/* Province & Market Type Selectors */}
-              <div className="mt-5 grid grid-cols-1 gap-3 border-t border-[#F0EDE6] pt-5 text-left sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="recipe-province"
-                    className="block font-mono text-[10px] font-semibold tracking-wider text-[#6B7078] uppercase"
-                  >
-                    Provinsi Referensi Harga ML
-                  </label>
-                  <select
-                    id="recipe-province"
-                    value={province}
-                    onChange={(e) => setProvince(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-[#DFDCD2] bg-[#FAF9F5] px-3.5 py-2 text-xs font-semibold text-[#14171A] focus:border-emerald-600 focus:bg-white focus:outline-none"
-                  >
-                    {provinces.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="recipe-market"
-                    className="block font-mono text-[10px] font-semibold tracking-wider text-[#6B7078] uppercase"
-                  >
-                    Tipe Pasar Belanja
-                  </label>
-                  <select
-                    id="recipe-market"
-                    value={marketType}
-                    onChange={(e) => setMarketType(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl border border-[#DFDCD2] bg-[#FAF9F5] px-3.5 py-2 text-xs font-semibold text-[#14171A] focus:border-emerald-600 focus:bg-white focus:outline-none"
-                  >
-                    {MARKET_TYPES.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+            {/* 5-Dropdown Market Scenario Selectors (full card width matching user screenshot!) */}
+            <div className="mt-6 border-t border-[#F0EDE6] pt-5 text-left">
+              <MarketScenarioBar
+                value={scenario}
+                provinces={provinces}
+                onChange={setScenario}
+              />
             </div>
           </section>
 
@@ -910,7 +874,7 @@ export default function RecipeAiBuilder() {
 
                           <td className="px-3 py-3.5">
                             {item.source === "ml_model" && item.risk_tier ? (
-                              <TierBadge tier={item.risk_tier} compact />
+                              <TierBadge tier={item.risk_tier} friendly showTierCode />
                             ) : item.in_custom_db ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#F4F3EE] px-2.5 py-0.5 font-mono text-[10px] font-medium text-[#5B616A]">
                                 <Check className="h-3 w-3 text-emerald-600" />

@@ -26,7 +26,21 @@ interface MlCommodityRef {
   unit: string;
 }
 
-const MARKET_MULTIPLIERS: Record<string, number> = {
+interface MarketScenarioDoc {
+  commodity_name: string;
+  weather_shock_severity: string;
+  consumer_purchasing_intensity: string;
+  government_market_intervention: string;
+  scenario_price_multiplier: number;
+  predicted_risk_tier: string;
+}
+
+interface MarketTypeMultiplierDoc {
+  market_type: string;
+  price_multiplier: number;
+}
+
+const FALLBACK_MARKET_MULTIPLIERS: Record<string, number> = {
   "Pasar Tradisional Rakyat": 1.0,
   "Pasar Induk Grosir Regional": 0.94,
   "Kios Toko Kelontong Permukiman": 1.03,
@@ -370,6 +384,9 @@ export async function POST(request: NextRequest) {
     const prompt = String(body.prompt || "").trim();
     const province = String(body.province || "Jawa Timur").trim();
     const marketType = String(body.market_type || "Pasar Tradisional Rakyat").trim();
+    const weather = String(body.weather || "Kondisi Normal Stabil").trim();
+    const demand = String(body.demand || "Permintaan Normal Stabil").trim();
+    const intervention = String(body.intervention || "Tidak Ada Intervensi Pasar").trim();
 
     if (!prompt || prompt.length < 3) {
       return NextResponse.json(
@@ -379,10 +396,9 @@ export async function POST(request: NextRequest) {
     }
 
     const db = await getDatabase();
-    const marketMult = MARKET_MULTIPLIERS[marketType] ?? 1.0;
 
-    // 1. Load live ML commodity predictions from MongoDB + custom complementary ingredients
-    const [{ col: customCol }, provDocs, sampleDocs] = await Promise.all([
+    // 1. Load live ML commodity predictions + HDFS scenario matrix + custom complementary ingredients
+    const [{ col: customCol }, provDocs, sampleDocs, scenarioDocs, mktDocs] = await Promise.all([
       ensureSeededIngredients(),
       db
         .collection<ProvinceCommodityPredictionDoc>("province_commodity_predictions")
@@ -392,7 +408,32 @@ export async function POST(request: NextRequest) {
         .collection<SamplePredictionDoc>("sample_predictions")
         .find({}, { projection: { _id: 0 } })
         .toArray(),
+      db
+        .collection<MarketScenarioDoc>("market_scenario_predictions")
+        .find(
+          {
+            weather_shock_severity: weather,
+            consumer_purchasing_intensity: demand,
+            government_market_intervention: intervention,
+          },
+          { projection: { _id: 0 } }
+        )
+        .toArray(),
+      db
+        .collection<MarketTypeMultiplierDoc>("market_type_multipliers")
+        .find({}, { projection: { _id: 0 } })
+        .toArray(),
     ]);
+
+    const mktFound = mktDocs.find((m) => m.market_type === marketType);
+    const marketMult = mktFound
+      ? Number(mktFound.price_multiplier) || 1.0
+      : FALLBACK_MARKET_MULTIPLIERS[marketType] ?? 1.0;
+
+    const scenarioByComm = new Map<string, MarketScenarioDoc>();
+    for (const sc of scenarioDocs) {
+      scenarioByComm.set(sc.commodity_name.toLowerCase(), sc);
+    }
 
     const customRaw = await customCol.find({}).sort({ name: 1 }).toArray();
     const customList: CustomIngredientDoc[] = customRaw.map((d) => ({
@@ -406,23 +447,28 @@ export async function POST(request: NextRequest) {
       source_type: d.source_type || "user_added",
     }));
 
-    // Build ML Commodity Lookup Map for selected province (with national average fallback)
+    // Build ML Commodity Lookup Map for selected province + scenario multiplier & tier
     const mlMap = new Map<string, MlCommodityRef>();
     const selectedProvDocs = provDocs.filter(
       (d) => d.province.toLowerCase() === province.toLowerCase()
     );
 
     for (const d of selectedProvDocs) {
-      mlMap.set(d.commodity_name.toLowerCase(), {
+      const k = d.commodity_name.toLowerCase();
+      const scen = scenarioByComm.get(k);
+      const scenMult = scen ? Number(scen.scenario_price_multiplier) || 1.0 : 1.0;
+      mlMap.set(k, {
         commodity_name: d.commodity_name,
         actual_price_idr: Math.round((Number(d.avg_actual_price_idr) || 0) * marketMult),
-        predicted_price_idr: Math.round((Number(d.avg_predicted_price_idr) || 0) * marketMult),
-        risk_tier: d.dominant_risk_tier || "Tier 1 - Stable Baseline",
+        predicted_price_idr: Math.round(
+          (Number(d.avg_predicted_price_idr) || 0) * marketMult * scenMult
+        ),
+        risk_tier: scen?.predicted_risk_tier || d.dominant_risk_tier || "Tier 1 - Stable Baseline",
         unit: inferUnitLabel(d.commodity_name),
       });
     }
 
-    // Fill any missing ML commodities from national averages in province_commodity_predictions or sample_predictions
+    // Fill any missing ML commodities from national averages
     const allMlSource = provDocs.length > 0 ? provDocs : [];
     const nationalGrouped = new Map<string, { actSum: number; predSum: number; count: number; tier: string }>();
     for (const d of allMlSource) {
@@ -436,11 +482,13 @@ export async function POST(request: NextRequest) {
     }
     for (const [k, agg] of nationalGrouped.entries()) {
       const orig = allMlSource.find((x) => x.commodity_name.toLowerCase() === k);
+      const scen = scenarioByComm.get(k);
+      const scenMult = scen ? Number(scen.scenario_price_multiplier) || 1.0 : 1.0;
       mlMap.set(k, {
         commodity_name: orig?.commodity_name || k,
         actual_price_idr: Math.round((agg.actSum / agg.count) * marketMult),
-        predicted_price_idr: Math.round((agg.predSum / agg.count) * marketMult),
-        risk_tier: agg.tier || "Tier 1 - Stable Baseline",
+        predicted_price_idr: Math.round((agg.predSum / agg.count) * marketMult * scenMult),
+        risk_tier: scen?.predicted_risk_tier || agg.tier || "Tier 1 - Stable Baseline",
         unit: inferUnitLabel(orig?.commodity_name || k),
       });
     }
@@ -491,6 +539,7 @@ export async function POST(request: NextRequest) {
       const aiPrompt = `Kamu adalah Asisten Resep & Perencana Modal Belanja PanganKu berbahasa Indonesia.
 Permintaan pengguna: "${prompt}"
 Provinsi referensi: ${province} | Tipe pasar: ${marketType}
+Skenario pasar: Cuaca = ${weather}, Permintaan = ${demand}, Intervensi Pemerintah = ${intervention}
 Estimasi kebutuhan: ${portionsPerDay} porsi/hari × ${days} hari = ${totalPortions} total porsi.
 
 Daftar 12 Komoditas Pokok (Sumber: Model ML Terlatih — WAJIB pakai nama persis jika bahan cocok):
@@ -647,7 +696,7 @@ Balas HANYA dalam JSON valid:
     const apiCount = ingredients.filter((i) => i.source === "custom_api").length;
 
     if (!rationale) {
-      rationale = `Analisis PanganKu untuk ${province} (${marketType}): Rencana "${recipeTitle}" untuk ${portionsPerDay} porsi/hari selama ${days} hari (total ${totalPortions} porsi) membutuhkan ${mlCount} bahan pokok dari Model ML PySpark terlatih dan ${apiCount} bahan pelengkap dari API database lokal. Estimasi total modal ${formatRupiah(
+      rationale = `Analisis PanganKu untuk ${province} (${marketType}) dengan skenario ${weather}, ${demand}, dan ${intervention}: Rencana "${recipeTitle}" untuk ${portionsPerDay} porsi/hari selama ${days} hari (total ${totalPortions} porsi) membutuhkan ${mlCount} bahan pokok dari Model ML PySpark terlatih dan ${apiCount} bahan pelengkap dari API database lokal. Estimasi total modal ${formatRupiah(
         totalPredicted
       )} atau sekitar ${formatRupiah(Math.round(totalPredicted / totalPortions))}/porsi.`;
     }
