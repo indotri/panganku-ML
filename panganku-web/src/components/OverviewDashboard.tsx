@@ -169,38 +169,41 @@ export default function OverviewDashboard() {
         <h1 className="mt-4 font-editorial text-4xl font-semibold tracking-tight text-[#14171A] sm:text-5xl">
           Pantauan Harga Sembako &amp; Risiko Inflasi Pangan
         </h1>
-
-        <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-[#5B616A] sm:text-base">
-          Dashboard analitik berbasis Hadoop HDFS dan PySpark MLlib untuk membantu ibu rumah tangga
-          memantau harga eceran, mewaspadai lonjakan inflasi, dan merencanakan belanja harian secara hemat.
-        </p>
-
-        {/* Action Pills directly echoing reference hero CTA row */}
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-          <Link
-            href="/resep"
-            className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
-          >
-            <ChefHat className="h-3.5 w-3.5" />
-            <span>Buat Resep AI &amp; Hitung Modal</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-          <Link
-            href="/belanja"
-            className="inline-flex items-center gap-2 rounded-full bg-[#18181B] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2B2E36]"
-          >
-            <ShoppingBasket className="h-3.5 w-3.5" />
-            <span>Asisten Belanja</span>
-          </Link>
-          <Link
-            href="/audit-ml"
-            className="inline-flex items-center gap-2 rounded-full border border-[#D8D4C9] bg-white px-5 py-2.5 text-xs font-semibold text-[#14171A] transition-colors hover:border-[#18181B]"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-            <span>Evaluasi &amp; Audit ML</span>
-          </Link>
-        </div>
       </section>
+
+      {/* Interactive Indonesia Province Map — right below the hero title */}
+      {data.province_map && data.province_map.length > 0 && (
+        <IndonesiaMapPanel
+          provinceMap={data.province_map}
+          availableCommodities={data.available_commodities || []}
+        />
+      )}
+
+      {/* Action Pills directly echoing reference hero CTA row below the map */}
+      <div className="flex flex-wrap items-center justify-center gap-2.5">
+        <Link
+          href="/resep"
+          className="inline-flex items-center gap-2 rounded-full bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700"
+        >
+          <ChefHat className="h-3.5 w-3.5" />
+          <span>Buat Resep AI &amp; Hitung Modal</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+        <Link
+          href="/belanja"
+          className="inline-flex items-center gap-2 rounded-full bg-[#18181B] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#2B2E36]"
+        >
+          <ShoppingBasket className="h-3.5 w-3.5" />
+          <span>Asisten Belanja</span>
+        </Link>
+        <Link
+          href="/audit-ml"
+          className="inline-flex items-center gap-2 rounded-full border border-[#D8D4C9] bg-white px-5 py-2.5 text-xs font-semibold text-[#14171A] transition-colors hover:border-[#18181B]"
+        >
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
+          <span>Evaluasi &amp; Audit ML</span>
+        </Link>
+      </div>
 
       {/* 4 Kartu KPI Utama */}
       <section aria-label="Ringkasan KPI Utama" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -284,14 +287,6 @@ export default function OverviewDashboard() {
           </p>
         </div>
       </section>
-
-      {/* Interactive Indonesia Province Map */}
-      {data.province_map && data.province_map.length > 0 && (
-        <IndonesiaMapPanel
-          provinceMap={data.province_map}
-          availableCommodities={data.available_commodities || []}
-        />
-      )}
 
       {/* Mint Rationale Callout */}
       <MintInsightCallout
